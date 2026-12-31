@@ -11,23 +11,37 @@
 # Set a real key before exposing this beyond your machine:
 #   MEILISEARCH_API_KEY=... docker compose up -d
 # Without the env var a local-only default is used.
+#
+# The app code is NOT baked into the image. The repository root is bind-mounted
+# at /app and runs with Next's dev server, so source updates are picked up
+# without rebuilding the Docker image. Dependencies and build output live in
+# named volumes so the host checkout stays untouched.
 
 name: llm-wiki
 
 services:
-  # Bind mounts are created by the Docker daemon as root. Give them to the
-  # image's `llmwiki` user (uid 1001) before the app starts, otherwise the
-  # first write to /data/wiki fails with EACCES.
+  # Bind mounts and named volumes are created by the Docker daemon as root.
+  # Give them to the image's `node` user (uid 1000) before the app starts,
+  # otherwise the first write to /data/wiki or node_modules fails with EACCES.
   init-data:
     image: busybox:1.36
     container_name: llm-wiki-init-data
     user: "0:0"
     command: >
       sh -c "mkdir -p /data/wiki/.llm-wiki/meili /data/config &&
-             chown -R 1001:1001 /data/wiki /data/config"
+             chown -R 1000:1000 /data/wiki /data/config /app /pnpm"
     volumes:
       - ./data/wiki:/data/wiki
       - ./data/config:/data/config
+      - llm-wiki-node-modules:/app/node_modules
+      - llm-wiki-web-node-modules:/app/apps/web/node_modules
+      - llm-wiki-core-node-modules:/app/packages/core/node_modules
+      - llm-wiki-ingestion-node-modules:/app/packages/ingestion/node_modules
+      - llm-wiki-llm-node-modules:/app/packages/llm/node_modules
+      - llm-wiki-mcp-node-modules:/app/packages/mcp/node_modules
+      - llm-wiki-next:/app/apps/web/.next
+      - llm-wiki-mcp-dist:/app/packages/mcp/dist
+      - llm-wiki-pnpm-store:/pnpm
     restart: "no"
 
   llm-wiki:
@@ -46,6 +60,16 @@ services:
       MEILISEARCH_URL: http://meilisearch:7700
       MEILISEARCH_API_KEY: ${MEILISEARCH_API_KEY:-llm-wiki-local-key}
     volumes:
+      - .:/app
+      - llm-wiki-node-modules:/app/node_modules
+      - llm-wiki-web-node-modules:/app/apps/web/node_modules
+      - llm-wiki-core-node-modules:/app/packages/core/node_modules
+      - llm-wiki-ingestion-node-modules:/app/packages/ingestion/node_modules
+      - llm-wiki-llm-node-modules:/app/packages/llm/node_modules
+      - llm-wiki-mcp-node-modules:/app/packages/mcp/node_modules
+      - llm-wiki-next:/app/apps/web/.next
+      - llm-wiki-mcp-dist:/app/packages/mcp/dist
+      - llm-wiki-pnpm-store:/pnpm
       - ./data/wiki:/data/wiki
       - ./data/config:/data/config
     depends_on:
@@ -81,3 +105,14 @@ services:
 networks:
   search:
     internal: true
+
+volumes:
+  llm-wiki-node-modules:
+  llm-wiki-web-node-modules:
+  llm-wiki-core-node-modules:
+  llm-wiki-ingestion-node-modules:
+  llm-wiki-llm-node-modules:
+  llm-wiki-mcp-node-modules:
+  llm-wiki-next:
+  llm-wiki-mcp-dist:
+  llm-wiki-pnpm-store:

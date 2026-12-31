@@ -1,29 +1,12 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:20-bookworm-slim AS base
+# This image only provides the runtime and native build toolchain. The project
+# source is bind-mounted from the repository into /app by docker-compose.yml,
+# so code changes never require rebuilding the image.
+
+FROM node:20-bookworm-slim
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable
-WORKDIR /app
-
-FROM base AS deps
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 make g++ pkg-config libsecret-1-dev \
-  && rm -rf /var/lib/apt/lists/*
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
-COPY apps/web/package.json apps/web/package.json
-COPY packages/core/package.json packages/core/package.json
-COPY packages/ingestion/package.json packages/ingestion/package.json
-COPY packages/llm/package.json packages/llm/package.json
-COPY packages/mcp/package.json packages/mcp/package.json
-RUN pnpm install --frozen-lockfile
-
-FROM deps AS builder
-COPY . .
-RUN pnpm --filter @llm-wiki/web build
-
-FROM node:20-bookworm-slim AS runner
-ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
@@ -33,23 +16,35 @@ ENV HOSTNAME=0.0.0.0
 ENV LLM_WIKI_MCP_HOST=0.0.0.0
 WORKDIR /app
 
+# Native build deps stay in the image because `pnpm install` runs at container
+# startup into mounted volumes.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends libsecret-1-0 \
+  && apt-get install -y --no-install-recommends \
+    python3 make g++ pkg-config libsecret-1-dev \
   && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --system --gid 1001 nodejs \
-  && useradd --system --uid 1001 --gid nodejs llmwiki
+RUN corepack enable
 
-COPY --from=builder /app/apps/web/.next/standalone ./
-COPY docker/entrypoint.sh /app/docker/entrypoint.sh
+# The base image already ships a `node` user with uid/gid 1000. Reuse it
+# instead of creating another uid 1000 account.
+# Mount points for the named volumes in docker-compose.yml. They are created
+# here so the runtime user owns them once the volumes are initialized.
+RUN mkdir -p \
+    /app/node_modules \
+    /app/apps/web/node_modules \
+    /app/packages/core/node_modules \
+    /app/packages/ingestion/node_modules \
+    /app/packages/llm/node_modules \
+    /app/packages/mcp/node_modules \
+    /app/apps/web/.next \
+    /app/packages/mcp/dist \
+    /pnpm/store \
+    /data/wiki /data/config /.llm-wiki \
+  && chown -R node:node /app /pnpm /data/wiki /data/config /.llm-wiki \
+  && chmod -R 777 /.llm-wiki
 
 VOLUME ["/data/wiki"]
 EXPOSE 3000 5040
 
-RUN mkdir -p /data/wiki /.llm-wiki \
-  && chmod +x /app/docker/entrypoint.sh \
-  && chown -R llmwiki:nodejs /app /data/wiki /.llm-wiki \
-  && chmod -R 777 /.llm-wiki
-
-USER llmwiki
-CMD ["/app/docker/entrypoint.sh"]
+USER node
+ENTRYPOINT ["sh", "/app/docker/entrypoint.sh"]

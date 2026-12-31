@@ -226,6 +226,8 @@ MEILISEARCH_API_KEY=change-me docker compose up -d --build
 
 The Compose setup runs the app and an optional private Meilisearch sidecar. Publish ports `3000` and `5040` if you want browser access and MCP access from outside the container.
 
+The app source is bind-mounted from this repository into `/app`, not baked into the image. After the first `--build`, code changes are picked up by the dev server without rebuilding; restart the `llm-wiki` container after changing MCP code. Dependencies and build output are kept in named volumes and only reinstalled when `pnpm-lock.yaml` changes.
+
 ## Documentation
 
 | Document | Purpose |
